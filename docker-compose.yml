@@ -1,0 +1,76 @@
+version: "3.9"
+
+services:
+  # ── PostgreSQL ─────────────────────────────────────────────────────────────
+  db:
+    image: postgres:16-alpine
+    container_name: mid_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB:       media_insights
+      POSTGRES_USER:     postgres
+      POSTGRES_PASSWORD: postgres
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # ── Backend ───────────────────────────────────────────────────────────────
+  backend:
+    build:
+      context:    ./backend
+      dockerfile: Dockerfile
+    container_name: mid_backend
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      NODE_ENV:    production
+      PORT:        4000
+      DB_HOST:     db
+      DB_PORT:     5432
+      DB_NAME:     media_insights
+      DB_USER:     postgres
+      DB_PASSWORD: postgres
+      CORS_ORIGIN: "*"
+    ports:
+      - "4000:4000"
+
+  # ── Seed (one-shot) ───────────────────────────────────────────────────────
+  seed:
+    build:
+      context:    ./backend
+      dockerfile: Dockerfile
+    container_name: mid_seed
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DB_HOST:     db
+      DB_PORT:     5432
+      DB_NAME:     media_insights
+      DB_USER:     postgres
+      DB_PASSWORD: postgres
+    command: node scripts/seed.js
+    restart: "no"
+
+  # ── Frontend ──────────────────────────────────────────────────────────────
+  frontend:
+    build:
+      context:    ./frontend
+      dockerfile: Dockerfile
+    container_name: mid_frontend
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - "80:80"
+
+volumes:
+  postgres_data:
